@@ -96,6 +96,12 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   </div>
 </section>
 
+<section class="band" aria-label="Framåtblick">
+  <h2>Framåtblick, kommande dagar</h2>
+  <p class="s mut" style="max-width:68ch">Riktiga priser finns bara till och med i morgon. Längre fram är detta en uppskattning utifrån vindprognosen över södra Sverige (vind på 100 m höjd vid Malmö, Halmstad och Kalmar) och temperaturen. Mycket vind ger oftast låga priser, svag vind och kyla höga. Det kan slå fel.</p>
+  <table class="stack"><thead><tr><th>Dag</th><th class="n">Vind, m/s</th><th class="n">Temp, °C</th><th>Bedömning</th></tr></thead><tbody id="out"><tr><td colspan="4" class="mut">Hämtar prognos…</td></tr></tbody></table>
+</section>
+
 <style>
 .set{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 18px}
 @media(max-width:860px){.set{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -143,7 +149,7 @@ summary{font-family:Archivo;font-stretch:112%;font-weight:800;font-size:28px;cur
       <a href="https://www.isolarcloud.eu" style="align-self:center">Öppna iSolarCloud</a>
     </div>
   </details>
-  <p class="s mut" style="margin-top:28px">Elpriser tillhandahålls av <a href="https://www.elprisetjustnu.se">Elpriset just nu.se</a>. Solprognos från <a href="https://open-meteo.com">Open-Meteo</a>. Adressökning © OpenStreetMap-bidragsgivare. Elområdet slås upp från adressen mot en förenklad karta över elområdena (Electricity Maps); nära gränserna avgör elräkningen.</p>
+  <p class="s mut" style="margin-top:28px">Elpriser tillhandahålls av <a href="https://www.elprisetjustnu.se">Elpriset just nu.se</a>. Sol- och vindprognos från <a href="https://open-meteo.com">Open-Meteo</a>. Adressökning © OpenStreetMap-bidragsgivare. Elområdet slås upp från adressen mot en förenklad karta över elområdena (Electricity Maps); nära gränserna avgör elräkningen.</p>
 </section>
 
 <script>
@@ -229,10 +235,32 @@ const price=q=>P().show==='spot'?q.spot:(q.spot+P().pas+P().nat+P().tax)*1.25;
 
 async function load(){
   const p=P();$('status').textContent=`Hämtar priser för ${p.area}…`;
-  try{const [q,s]=await Promise.all([prices(p.area),sun(p)]);Q=q;SUN=s;render()}
+  outlook();
+  try{const [q,s]=await Promise.all([prices(p.area),sun(p)]);Q=q;SUN=s;render();outlook()}
   catch(e){$('status').innerHTML='Kunde inte hämta elpriset. Kontrollera internetanslutningen och ladda om sidan.'}
 }
 
+let WX=null;
+async function outlook(){
+  const el=$('out');
+  try{
+    if(!WX){const j=await(await fetch('https://api.open-meteo.com/v1/forecast?latitude=55.6,56.67,56.66&longitude=13.0,12.86,16.36&hourly=wind_speed_100m,temperature_2m&wind_speed_unit=ms&forecast_days=7&timezone=Europe%2FStockholm')).json();
+      const d={};j[0].hourly.time.forEach((t,i)=>{const k=t.slice(0,10);d[k]=d[k]||{w:0,t:0,n:0};
+        j.forEach(s=>{d[k].w+=s.hourly.wind_speed_100m[i]||0;d[k].t+=s.hourly.temperature_2m[i]||0;d[k].n++})});
+      WX=Object.keys(d).map(k=>({k,w:d[k].w/d[k].n,t:d[k].t/d[k].n}))}
+    const today=dayKey(new Date()),tom=dayKey(new Date(Date.now()+864e5));
+    const names=['sön','mån','tis','ons','tors','fre','lör'];
+    const tq=Q.filter(q=>dayKey(q.s)===tom);
+    el.innerHTML=WX.filter(x=>x.k>today).slice(0,5).map(x=>{
+      const dt=new Date(x.k+'T12:00'),we=dt.getDay()%6===0;
+      let b,c='';
+      if(x.k===tom&&tq.length){b=`Riktigt pris: snitt ${fmt(tq.reduce((s,q)=>s+price(q),0)/tq.length)} öre/kWh`}
+      else if(x.w>=9){b='Troligen billigt';c=' style="font-weight:600"'}
+      else if(x.w<=5&&(x.t<=2||!we)){b='Troligen dyrt';c=' style="color:var(--red);font-weight:600"'}
+      else b=we?'Normalt, helg brukar vara något billigare':'Normalt';
+      return `<tr><td>${names[dt.getDay()]} ${dt.getDate()}/${dt.getMonth()+1}${x.k===tom?' (i morgon)':''}</td><td class="n">${fmt(x.w,1)}</td><td class="n">${fmt(x.t,1)}</td><td${c}>${b}</td></tr>`}).join('');
+  }catch(e){el.innerHTML='<tr><td colspan="4" class="mut">Prognosen kunde inte hämtas.</td></tr>'}
+}
 function windows(list,len){ // len = antal kvartar
   let best=null,worst=null;
   for(let i=0;i+len<=list.length;i++){const a=list.slice(i,i+len).reduce((s,q)=>s+price(q),0)/len;
