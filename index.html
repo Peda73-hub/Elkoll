@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elkoll</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Archivo:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lugn, saklig tidtabell för hushållets el
+   IDEA: en avgångstavla – varje kvart är en "avgång" med sitt pris
+   PICTURE: stapeldiagram över idag+imorgon, solprognos bakom, nu-markör
+   COLOUR/TYPE: vitt, svart, signalrött #e4002b, en grå; Archivo
+   LAYOUT: stark vänsterkant, stora siffror, tjock toppregel */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--mut:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#d9d9d9,#2c2c2c);--red:#e4002b;--bar:light-dark(#c4c4c4,#4a4a4a);--sun:light-dark(#f1f1f1,#1c1c1c);--card:light-dark(#f6f6f6,#171717)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:Archivo,system-ui,sans-serif;font-stretch:112%;font-weight:800;line-height:1.05;margin:0}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px);max-width:1240px;margin:0 auto}
+.mut{color:var(--mut)}small,.s{font-size:13px}
+input,select,button{font:inherit;font-size:16px;color:inherit}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:9px 10px;min-height:44px;width:100%}
+button{min-height:44px;padding:0 16px;border-radius:4px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{border-top:10px solid var(--ink)}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(32px,5vw,52px);text-wrap:balance}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+.tabs button{background:transparent;color:var(--ink);border-color:var(--line)}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+</style>
+<header class="band">
+  <div class="top">
+    <div>
+      <p class="mut s" style="margin:0 0 6px">Kvartspriser idag och imorgon · solprognos · batteriplan</p>
+      <h1 id="title">Elkoll</h1>
+    </div>
+    <div class="tabs" id="tabs" role="group" aria-label="Plats"></div>
+  </div>
+</header>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:2px solid var(--ink);border-bottom:1px solid var(--line)}
+.kpi{padding:14px 16px 14px 0}
+.kpi+.kpi{padding-left:16px;border-left:1px solid var(--line)}
+.kpi .big{font-size:clamp(28px,4vw,44px);white-space:nowrap}
+.kpi .big.red{color:var(--red)}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi:nth-child(3){padding-left:0;border-left:0}.kpi:nth-child(n+3){border-top:1px solid var(--line)}}
+.fig{position:relative;min-height:340px;margin-top:18px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px}
+.legend i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
+#status{min-height:1.5em}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:4px;font-size:13px;white-space:nowrap;display:none;z-index:2}
+</style>
+<section class="band" aria-label="Priser">
+  <p id="status" class="mut s">Hämtar priser…</p>
+  <div class="kpis" id="kpis"></div>
+  <div class="fig" id="fig"><svg id="chart" role="img" aria-label="Elpris per kvart idag och imorgon"></svg><div id="tip"></div></div>
+  <div class="legend s mut">
+    <span><i style="background:var(--ink)"></i>Billigaste fjärdedelen av dygnet</span>
+    <span><i style="background:var(--bar)"></i>Mellan</span>
+    <span><i style="background:var(--red)"></i>Dyraste fjärdedelen</span>
+    <span><i style="background:var(--sun);border:1px solid var(--line)"></i>Beräknad solproduktion (kW)</span>
+  </div>
+</section>
+
+<style>
+.cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:32px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+h2{font-size:28px;margin-bottom:12px;padding-top:12px;border-top:2px solid var(--ink)}
+.plan p{margin:0 0 12px;max-width:68ch}
+.plan .act{font-size:20px;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+</style>
+<section class="band cols" aria-label="Planering">
+  <div class="plan">
+    <h2>Batteri och sol</h2>
+    <div id="plan"><p class="mut">Plan visas när priserna har laddats.</p></div>
+  </div>
+  <div>
+    <div id="flex"></div>
+    <h2>Bästa tiderna</h2>
+    <table><thead><tr><th>Fönster</th><th>Tid</th><th class="n">Snitt öre/kWh</th></tr></thead><tbody id="win"></tbody></table>
+    <p class="s mut">Billigast för disk, tvätt, laddning; dyrast är när batteriet ska användas.</p>
+  </div>
+</section>
+
+<style>
+.set{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 18px}
+@media(max-width:860px){.set{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.set{grid-template-columns:minmax(0,1fr)}}
+.set label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+.wide{grid-column:span 2}@media(max-width:480px){.wide{grid-column:auto}}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+details{border-top:2px solid var(--ink);padding-top:12px}
+summary{font-family:Archivo;font-stretch:112%;font-weight:800;font-size:28px;cursor:pointer}
+</style>
+<section class="band">
+  <details id="settings">
+    <summary>Inställningar för platsen</summary>
+    <p class="s mut">Sparas i den här webbläsaren. Elpriset från börsen är utan moms; programmet lägger på påslag, nät och skatt och sedan 25 % moms.</p>
+    <div class="set">
+      <div><label for="f_name">Namn</label><input id="f_name"></div>
+      <div class="wide"><label for="f_addr">Adress</label><input id="f_addr" placeholder="Gata, ort"></div>
+      <div><label>&nbsp;</label><button id="geo" class="ghost" type="button">Sök adress</button></div>
+      <div><label for="f_area">Elområde</label><select id="f_area"><option>SE1</option><option>SE2</option><option>SE3</option><option>SE4</option></select></div>
+      <div class="wide"><label>Position</label><div id="pos" class="s" style="padding-top:10px">–</div></div>
+      <div></div>
+      <div><label for="f_pas">Elhandlarens rörliga kostnader + påslag, öre/kWh exkl. moms</label><input id="f_pas" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="f_nat">Nätets överföring, öre/kWh exkl. moms</label><input id="f_nat" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="f_tax">Energiskatt, öre/kWh exkl. moms</label><input id="f_tax" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="f_sell">Nätnytta vid försäljning, öre/kWh</label><input id="f_sell" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="f_show">Visa pris som</label><select id="f_show"><option value="tot">Totalpris inkl. moms</option><option value="spot">Bara spotpris exkl. moms</option></select></div>
+      <div><label for="f_kwp">Solceller, toppeffekt kWp</label><input id="f_kwp" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="f_inv">Växelriktare, max kW</label><input id="f_inv" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="f_pr">Systemfaktor, % (kalibrera mot årsproduktion)</label><input id="f_pr" type="number" step="1"></div>
+      <div><label for="f_tilt">Lutning, grader</label><input id="f_tilt" type="number" step="1"></div>
+      <div><label for="f_az">Riktning (0 = syd, −90 = öst, 90 = väst)</label><input id="f_az" type="number" step="5"></div>
+      <div><label for="f_base">Snittförbrukning, kW</label><input id="f_base" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="f_cap">Batteri, kWh</label><input id="f_cap" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="f_soc">Batteriets laddning nu, % (från iSolarCloud)</label><input id="f_soc" type="number" step="1" min="0" max="100"></div>
+      <div><label for="f_min">Lägsta tillåtna laddning, %</label><input id="f_min" type="number" step="1"></div>
+      <div><label for="f_eff">Verkningsgrad tur och retur, %</label><input id="f_eff" type="number" step="1"></div>
+      <div class="wide"><label for="f_flx">Flexibel last att styra (t.ex. poolvärme, elbil)</label><input id="f_flx" placeholder="Namn, lämna tomt om ingen"></div>
+      <div><label for="f_fkw">Effekt, kW</label><input id="f_fkw" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="f_fh">Timmar per dygn</label><input id="f_fh" type="number" step="0.25" inputmode="decimal"></div>
+    </div>
+    <div class="row">
+      <button id="save" type="button">Spara och uppdatera</button>
+      <button id="add" class="ghost" type="button">Lägg till plats</button>
+      <button id="del" class="ghost" type="button">Ta bort platsen</button>
+      <a href="https://www.isolarcloud.eu" style="align-self:center">Öppna iSolarCloud</a>
+    </div>
+  </details>
+  <p class="s mut" style="margin-top:28px">Elpriser tillhandahålls av <a href="https://www.elprisetjustnu.se">Elpriset just nu.se</a>. Solprognos från <a href="https://open-meteo.com">Open-Meteo</a>. Adressökning © OpenStreetMap-bidragsgivare. Elområdet slås upp från adressen mot en förenklad karta över elområdena (Electricity Maps); nära gränserna avgör elräkningen.</p>
+</section>
+
+<script>
+{
+const DEF=()=>({name:'Ny plats',addr:'',lat:null,lon:null,area:'SE3',pas:0,nat:0,tax:36,show:'tot',kwp:10,inv:10,tilt:35,az:0,base:1.0,cap:10.2,soc:50,min:10,eff:90,pr:85,sell:0,flx:'',fkw:0,fh:0});
+const STU={name:'Sommarstugan',flx:'Poolvärme',fkw:2,fh:8};
+const HEM={name:'Hemma'};
+let st;try{st=JSON.parse(localStorage.getItem('elkoll')||'null')}catch(e){st=null}
+if(!st||!st.places||!st.places.length){st={cur:0,places:[Object.assign(DEF(),HEM),Object.assign(DEF(),STU)]}}
+st.places=st.places.map(p=>Object.assign(DEF(),p));
+const save=()=>{try{localStorage.setItem('elkoll',JSON.stringify(st))}catch(e){}};
+const P=()=>st.places[st.cur];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(n,d=0)=>n.toLocaleString('sv-SE',{minimumFractionDigits:d,maximumFractionDigits:d});
+const hm=d=>d.toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit'});
+const dayKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const dayName=d=>dayKey(d)===dayKey(new Date())?'idag':'imorgon';
+const F=['name','addr','area','pas','nat','tax','show','kwp','inv','tilt','az','base','cap','soc','min','eff','pr','sell','flx','fkw','fh'];
+let Q=[],SUN={};
+
+// Elområdesgränser: förenklade polygoner från Electricity Maps (electricitymaps-contrib), avrundade.
+const ZONES={"SE4":[[[[12.375,56.911],[12.352,56.994],[12.467,57.017],[12.646,57.216],[12.931,57.219],[13.057,57.379],[13.493,57.304],[13.501,57.274],[13.576,57.273],[13.635,57.402],[13.717,57.462],[13.894,57.466],[14.037,57.321],[14.225,57.333],[14.271,57.384],[14.361,57.368],[14.412,57.309],[14.593,57.244],[14.755,57.237],[14.974,57.173],[15.082,57.381],[15.286,57.356],[15.361,57.379],[15.536,57.377],[15.568,57.396],[15.632,57.39],[15.861,57.465],[15.98,57.413],[16.043,57.397],[16.092,57.32],[16.15,57.317],[16.226,57.289],[16.249,57.327],[16.269,57.329],[16.271,57.343],[16.251,57.37],[16.39,57.367],[16.563,57.324],[16.564,57.323],[16.465,57.178],[16.584,57.045],[16.094,56.419],[16.04,56.255],[15.853,56.086],[15.572,56.206],[15.32,56.14],[14.686,56.147],[14.769,56.031],[14.478,56.031],[14.208,55.821],[14.362,55.523],[14.182,55.39],[13.884,55.433],[13.279,55.346],[12.958,55.403],[12.903,55.571],[13.063,55.675],[12.922,55.749],[12.505,56.275],[12.796,56.227],[12.62,56.419],[12.89,56.455],[12.872,56.65],[12.732,56.647],[12.598,56.821],[12.375,56.911]]],[[[16.573,56.82],[16.838,57.007],[17.033,57.33],[17.2,57.378],[16.417,56.207],[16.378,56.47],[16.573,56.82]]],[[[12.722,55.909],[12.706,55.889],[12.667,55.921],[12.694,55.921],[12.722,55.909]]]],"SE3":[[[[18.564,60.227],[18.33,60.286],[18.506,60.156],[18.819,60.114],[18.949,59.9],[19.082,59.874],[19.066,59.724],[18.412,59.492],[18.009,59.409],[18.276,59.313],[18.416,59.14],[18.042,59.06],[17.901,58.915],[17.75,58.924],[17.757,59.125],[17.61,59.094],[17.592,58.868],[16.926,58.626],[16.234,58.669],[16.411,58.597],[16.789,58.607],[16.94,58.491],[16.72,58.437],[16.778,58.131],[16.563,57.324],[16.39,57.367],[16.251,57.37],[16.271,57.343],[16.269,57.329],[16.249,57.327],[16.226,57.289],[16.15,57.317],[16.092,57.32],[16.043,57.397],[15.98,57.413],[15.861,57.465],[15.632,57.39],[15.568,57.396],[15.536,57.377],[15.361,57.379],[15.286,57.356],[15.082,57.381],[14.974,57.173],[14.755,57.237],[14.593,57.244],[14.412,57.309],[14.361,57.368],[14.271,57.384],[14.225,57.333],[14.037,57.321],[13.894,57.466],[13.717,57.462],[13.635,57.402],[13.576,57.273],[13.501,57.274],[13.493,57.304],[13.057,57.379],[12.931,57.219],[12.646,57.216],[12.467,57.017],[12.352,56.994],[12.102,57.508],[11.953,57.367],[11.706,57.721],[11.688,57.837],[11.554,57.959],[11.486,58.062],[11.358,58.145],[11.414,58.431],[11.23,58.34],[11.288,58.58],[11.119,58.969],[11.159,59.074],[11.298,59.116],[11.371,59.101],[11.454,58.896],[11.666,58.921],[11.806,59.294],[11.677,59.559],[11.904,59.769],[11.85,59.872],[12.145,59.898],[12.447,60.051],[12.609,60.486],[12.336,60.828],[12.282,61.016],[12.671,61.054],[12.873,61.356],[12.571,61.57],[12.42,61.565],[12.137,61.722],[12.298,62.264],[12.609,62.213],[12.803,62.219],[13.598,61.656],[13.559,61.644],[13.653,61.586],[14.053,61.534],[14.092,61.451],[14.319,61.467],[14.721,61.31],[15.416,61.312],[15.416,61.263],[15.589,61.263],[16.138,61.005],[16.387,60.787],[16.526,60.791],[16.633,60.785],[16.731,60.811],[16.838,60.808],[16.841,60.774],[16.929,60.778],[17.237,60.891],[17.311,60.745],[17.192,60.702],[17.574,60.648],[17.638,60.515],[17.919,60.601],[17.966,60.512],[18.564,60.227]],[[14.055,59.229],[13.164,59.275],[13.271,58.92],[13.194,58.863],[12.895,59.073],[12.486,58.704],[12.659,58.641],[12.297,58.385],[12.855,58.481],[13.121,58.704],[13.254,58.714],[13.134,58.508],[13.311,58.498],[13.34,58.594],[13.939,58.764],[14.098,59.039],[13.932,59.056],[14.055,59.229]],[[14.561,58.627],[14.119,57.916],[14.189,57.773],[14.78,58.461],[14.986,58.524],[14.87,58.574],[14.963,58.76],[14.863,58.793],[14.561,58.627]]],[[[18.075,57.567],[18.739,57.945],[19.374,58.031],[18.842,57.654],[18.828,57.297],[18.474,56.993],[18.149,56.921],[18.12,57.225],[18.075,57.567]]]],"SE2":[[[[20.31,63.655],[20.072,63.666],[19.752,63.525],[19.687,63.432],[19.471,63.562],[19.507,63.411],[19.28,63.46],[19.269,63.343],[19.035,63.178],[18.643,63.147],[18.394,62.945],[18.47,62.868],[18.078,62.773],[17.926,62.822],[18.042,62.626],[17.707,62.437],[17.437,62.537],[17.336,62.404],[17.509,62.218],[17.354,61.955],[17.401,61.723],[17.055,61.583],[17.178,61.487],[17.169,61.023],[17.237,60.891],[16.929,60.778],[16.841,60.774],[16.838,60.808],[16.731,60.811],[16.633,60.785],[16.526,60.791],[16.387,60.787],[16.138,61.005],[15.589,61.263],[15.416,61.263],[15.416,61.312],[14.721,61.31],[14.319,61.467],[14.092,61.451],[14.053,61.534],[13.653,61.586],[13.559,61.644],[13.598,61.656],[12.803,62.219],[12.609,62.213],[12.298,62.264],[12.057,62.611],[12.137,62.749],[12.075,62.902],[12.218,63.001],[11.973,63.267],[12.213,63.477],[12.151,63.591],[12.683,63.973],[12.926,64.059],[13.211,64.096],[13.716,64.046],[13.968,64.008],[14.158,64.195],[14.114,64.464],[13.642,64.584],[14.327,65.12],[14.38,65.245],[14.504,65.309],[14.496,65.516],[14.536,65.694],[14.625,65.813],[14.518,66.13],[15.037,66.155],[15.485,66.283],[15.457,66.345],[15.778,66.29],[16.523,66.054],[16.778,66.032],[17.676,65.655],[18.067,65.598],[18.297,65.513],[18.168,65.244],[18.438,65.138],[18.42,65.091],[19.55,64.706],[19.549,64.408],[20.031,64.292],[20.022,64.273],[20.101,64.267],[20.047,64.205],[20.28,64.207],[20.618,64.291],[20.703,64.292],[20.838,64.243],[20.882,64.205],[21.01,64.156],[20.778,63.869],[20.504,63.822],[20.31,63.655]]]],"SE1":[[[[16.389,67.044],[16.407,67.206],[16.1,67.437],[16.157,67.52],[16.414,67.535],[16.739,67.911],[17.186,68.055],[17.284,68.119],[17.894,67.969],[18.154,68.194],[18.105,68.408],[18.128,68.534],[18.411,68.58],[18.621,68.506],[18.985,68.517],[19.925,68.355],[20.223,68.49],[19.943,68.556],[20.206,68.667],[20.338,68.805],[20.307,68.924],[20.065,69.048],[20.549,69.06],[20.936,68.967],[21.465,68.686],[21.919,68.568],[22.074,68.478],[22.808,68.394],[23.053,68.299],[23.15,68.13],[23.661,67.932],[23.499,67.882],[23.553,67.587],[23.431,67.486],[23.766,67.42],[23.582,67.154],[24.0,66.812],[23.881,66.564],[23.643,66.437],[23.722,66.206],[24.021,66.049],[24.162,65.823],[23.928,65.76],[23.69,65.83],[23.373,65.823],[23.128,65.716],[22.686,65.863],[22.678,65.764],[22.477,65.857],[22.257,65.693],[22.405,65.542],[21.789,65.687],[22.178,65.539],[21.854,65.535],[21.944,65.412],[21.49,65.394],[21.703,65.286],[21.62,65.147],[21.139,64.799],[21.604,64.448],[21.01,64.156],[20.882,64.205],[20.838,64.243],[20.703,64.292],[20.618,64.291],[20.28,64.207],[20.047,64.205],[20.101,64.267],[20.022,64.273],[20.031,64.292],[19.549,64.408],[19.55,64.706],[18.42,65.091],[18.438,65.138],[18.168,65.244],[18.297,65.513],[18.067,65.598],[17.676,65.655],[16.778,66.032],[16.523,66.054],[15.778,66.29],[15.457,66.345],[15.372,66.485],[15.624,66.596],[16.036,66.912],[16.389,67.044]]]]};
+const SPLIT={'Malå':'SE1/SE2','Norsjö':'SE1/SE2','Skellefteå':'SE1/SE2','Sorsele':'SE1/SE2','Gävle':'SE2/SE3','Hofors':'SE2/SE3','Ockelbo':'SE2/SE3','Sandviken':'SE2/SE3','Gislaved':'SE3/SE4','Gnosjö':'SE3/SE4','Hultsfred':'SE3/SE4','Hylte':'SE3/SE4','Högsby':'SE3/SE4','Mönsterås':'SE3/SE4','Oskarshamn':'SE3/SE4','Uppvidinge':'SE3/SE4','Värnamo':'SE3/SE4'};
+function inRing(x,y,r){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const[xi,yi]=r[i],[xj,yj]=r[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c}
+function kmTo(lat,lon,r){let m=1e9;const kx=111.32*Math.cos(lat*Math.PI/180),ky=110.57;
+  for(let i=0;i<r.length-1;i++){const ax=(r[i][0]-lon)*kx,ay=(r[i][1]-lat)*ky,bx=(r[i+1][0]-lon)*kx,by=(r[i+1][1]-lat)*ky,dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy;
+    let t=L?-(ax*dx+ay*dy)/L:0;t=Math.max(0,Math.min(1,t));m=Math.min(m,Math.hypot(ax+t*dx,ay+t*dy))}return m}
+function lookupArea(lat,lon,kommun){
+  let area=null;const dist={};
+  for(const z in ZONES){let d=1e9;for(const p of ZONES[z]){if(!area&&inRing(lon,lat,p[0])&&!p.slice(1).some(h=>inRing(lon,lat,h)))area=z;for(const r of p)d=Math.min(d,kmTo(lat,lon,r))}dist[z]=d}
+  if(!area)area=Object.keys(dist).sort((a,b)=>dist[a]-dist[b])[0];
+  const near=Object.keys(dist).filter(z=>z!==area&&dist[z]<20);
+  const k=(kommun||'').replace(/s? kommun$/,'').replace(/ kommun$/,'');
+  const split=SPLIT[k]||SPLIT[k.replace(/s$/,'')];
+  let note='';
+  if(split)note=`${kommun} delas mellan ${split.replace("/"," och ")}. Kontrollera elområdet på elräkningen.`;
+  else if(near.length)note=`Adressen ligger nära gränsen mot ${near.join(' och ')}. Kontrollera elområdet på elräkningen.`;
+  else note=kommun?`${kommun} ligger helt i ${area}.`:'';
+  return{area,note,sure:!split&&!near.length};
+}
+function tabs(){
+  $('tabs').innerHTML=st.places.map((p,i)=>`<button type="button" data-i="${i}" aria-pressed="${i===st.cur}">${esc(p.name)}</button>`).join('');
+}
+function fill(){const p=P();F.forEach(k=>$('f_'+k).value=p[k]);$('pos').textContent=p.lat?`Enligt karta: ${p.mapArea||lookupArea(p.lat,p.lon,p.kommun).area}. ${p.areaNote||lookupArea(p.lat,p.lon,p.kommun).note}${p.areaSet?' Valt elområde: '+p.area+' (från faktura/manuellt).':''}`:'Ingen position ännu – sök adressen för solprognos';$('title').textContent=p.name}
+function read(){const p=P();if($('f_area').value!==p.area)p.areaSet=true;F.forEach(k=>{const v=$('f_'+k).value;p[k]=(['name','addr','area','show','flx'].includes(k))?v:parseFloat(String(v).replace(',','.'))||0})}
+
+async function geocode(){
+  read();const p=P();if(!p.addr.trim()){$('pos').textContent='Skriv en adress först';return}
+  $('pos').textContent='Söker…';
+  try{
+    const noZip=p.addr.replace(/\b\d{3}\s?\d{2}\b/g,'').replace(/\s+,/g,',').trim();
+    const town=noZip.split(',').pop().trim();
+    let j=[],approx=false;
+    for(const [q,ap] of [[p.addr,false],[noZip,false],[town,true]]){
+      if(!q)continue;
+      j=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&countrycodes=se&q='+encodeURIComponent(q))).json();
+      if(j.length){approx=ap;break}
+      await new Promise(r=>setTimeout(r,1100));
+    }
+    if(!j.length){$('pos').textContent='Hittade inte adressen – prova med gata och ort, t.ex. by eller tätort';return}
+    p.lat=+j[0].lat;p.lon=+j[0].lon;const a=j[0].address||{};p.kommun=a.municipality||'';const L=lookupArea(p.lat,p.lon,p.kommun);p.mapArea=L.area;p.areaNote=(approx?'Gatan hittades inte, positionen är ortens. ':'')+L.note;if(!p.areaSet)p.area=L.area;save();fill();load();
+  }catch(e){$('pos').textContent='Adressökningen svarade inte'}
+}
+
+async function prices(area){
+  const out=[];const t=new Date();
+  for(const off of[0,1]){
+    const d=new Date(t.getFullYear(),t.getMonth(),t.getDate()+off);
+    const url=`https://www.elprisetjustnu.se/api/v1/prices/${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}_${area}.json`;
+    try{const r=await fetch(url);if(r.ok){(await r.json()).forEach(x=>out.push({s:new Date(x.time_start),e:new Date(x.time_end),spot:x.SEK_per_kWh*100}))}}catch(e){if(off===0)throw e}
+  }
+  return out;
+}
+async function sun(p){
+  if(!p.lat||!p.kwp)return{};
+  const az=p.az;const url=`https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&minutely_15=global_tilted_irradiance&tilt=${p.tilt}&azimuth=${az}&forecast_days=2&timezone=Europe%2FStockholm`;
+  try{const j=await(await fetch(url)).json();const m={};
+    j.minutely_15.time.forEach((t,i)=>{const g=j.minutely_15.global_tilted_irradiance[i]||0;m[t]=Math.min(p.inv||p.kwp,g/1000*p.kwp*(p.pr||85)/100)});return m}catch(e){return{}}
+}
+const key=d=>dayKey(d)+'T'+hm(d);
+const price=q=>P().show==='spot'?q.spot:(q.spot+P().pas+P().nat+P().tax)*1.25;
+
+async function load(){
+  const p=P();$('status').textContent=`Hämtar priser för ${p.area}…`;
+  try{const [q,s]=await Promise.all([prices(p.area),sun(p)]);Q=q;SUN=s;render()}
+  catch(e){$('status').innerHTML='Kunde inte hämta elpriset. Kontrollera internetanslutningen och ladda om sidan.'}
+}
+
+function windows(list,len){ // len = antal kvartar
+  let best=null,worst=null;
+  for(let i=0;i+len<=list.length;i++){const a=list.slice(i,i+len).reduce((s,q)=>s+price(q),0)/len;
+    if(!best||a<best.a)best={i,a};if(!worst||a>worst.a)worst={i,a}}
+  return{best,worst};
+}
+
+function render(){
+  const p=P(),now=new Date();
+  const fut=Q.filter(q=>q.e>now);
+  if(!Q.length){$('status').textContent='Inga priser hittades';return}
+  const hasTom=Q.some(q=>dayName(q.s)==='imorgon');
+  const warn=(!p.areaSet&&p.areaNote&&p.areaNote.includes('Kontrollera'))?' · '+p.areaNote:'';
+  $('status').textContent=`${p.area}${warn} · ${p.show==='tot'?'totalpris inkl. moms, påslag, nät och skatt':'spotpris exkl. moms'} · ${hasTom?'morgondagens priser finns':'morgondagens priser kommer efter kl 13'}`;
+  const cur=Q.find(q=>q.s<=now&&q.e>now);
+  const days={};Q.forEach(q=>(days[dayKey(q.s)]=days[dayKey(q.s)]||[]).push(q));
+  const avg=a=>a.reduce((s,q)=>s+price(q),0)/a.length;
+  const dk=Object.keys(days);
+  const w3=windows(fut,12);
+  $('kpis').innerHTML=[
+    ['Just nu',cur?fmt(price(cur))+' öre':'–',cur&&price(cur)>avg(days[dayKey(cur.s)])*1.15],
+    ['Snitt idag',fmt(avg(days[dk[0]]))+' öre'],
+    ['Snitt imorgon',dk[1]?fmt(avg(days[dk[1]]))+' öre':'efter 13'],
+    ['Billigaste 3 tim',w3.best?hm(fut[w3.best.i].s)+' '+dayName(fut[w3.best.i].s):'–']
+  ].map(([l,v,r])=>`<div class="kpi"><div class="s mut">${l}</div><div class="big${r?' red':''}">${esc(v)}</div></div>`).join('');
+
+  // tabell
+  const rows=[];
+  [[4,'1 timme'],[12,'3 timmar'],[24,'6 timmar']].forEach(([n,l])=>{const w=windows(fut,n);
+    if(w.best)rows.push([`Billigast ${l}`,w.best,n,false]);if(w.worst)rows.push([`Dyrast ${l}`,w.worst,n,true])});
+  $('win').innerHTML=rows.map(([l,w,n,r])=>`<tr><td>${l}</td><td>${dayName(fut[w.i].s)} ${hm(fut[w.i].s)}–${hm(fut[w.i+n-1].e)}</td><td class="n"${r?' style="color:var(--red)"':''}>${fmt(w.a)}</td></tr>`).join('');
+
+  plan(fut);flex(fut);draw();
+}
+
+function top(list,n){return [...list].sort((x,z)=>price(z)-price(x)).slice(0,Math.max(0,n)).sort((x,z)=>x.s-z.s)}
+function ranges(qs){const r=[];qs.forEach(q=>{const l=r[r.length-1];if(l&&+l.e===+q.s)l.e=q.e;else r.push({s:q.s,e:q.e})});
+  return r.slice(0,4).map(x=>`${dayName(x.s)} ${hm(x.s)}–${hm(x.e)}`).join(', ')+(r.length>4?' …':'')}
+function flex(fut){
+  const p=P(),el=$('flex');
+  if(!p.flx||!p.fkw||!p.fh){el.innerHTML='';return}
+  const days={};fut.forEach(q=>(days[dayKey(q.s)]=days[dayKey(q.s)]||[]).push(q));
+  const avg=a=>a.reduce((s,q)=>s+price(q),0)/a.length;
+  let rows='';
+  for(const k in days){const d=days[k],n=Math.min(d.length,Math.round(p.fh*4));
+    const ch=[...d].sort((x,z)=>price(x)-price(z)).slice(0,n).sort((x,z)=>x.s-z.s);
+    const a=avg(ch),all=avg(d),kwh=p.fkw*n/4;
+    rows+=`<tr><td>${dayName(d[0].s)}${d.length<90?' (resten)':''}</td><td>${ranges(ch)}</td><td class="n">${fmt(a)}</td><td class="n">${fmt(kwh*(all-a)/100)} kr</td></tr>`}
+  el.innerHTML=`<h2>${esc(p.flx)}</h2><table><thead><tr><th>Dygn</th><th>Billigaste ${fmt(p.fh,p.fh%1?2:0)} timmar</th><th class="n">Snitt öre/kWh</th><th class="n">Sparat mot snitt</th></tr></thead><tbody>${rows}</tbody></table><p class="s mut">${fmt(p.fkw,1)} kW i ${fmt(p.fh,p.fh%1?2:0)} timmar per dygn, i de billigaste kvartarna. Sparat räknas mot att köra samma tid till dygnets snittpris.</p>`;
+}
+function plan(fut){
+  const p=P(),eff=p.eff/100,base=Math.max(p.base,0.2);
+  const use=Math.max(0,p.cap*(p.soc-p.min)/100), full=p.cap*(100-p.min)/100;
+  const avg=a=>a.length?a.reduce((s,q)=>s+price(q),0)/a.length:0;
+  const sd={};fut.forEach(q=>{const k=dayKey(q.s);const kw=SUN[key(q.s)]||0;sd[k]=sd[k]||{prod:0,surp:0};sd[k].prod+=kw/4;sd[k].surp+=Math.max(0,kw-base)/4});
+  let h='';
+  if(!p.lat)h+=`<p class="mut">Sök adressen i inställningarna så räknas solproduktionen med.</p>`;
+  if(p.kwp>0)Object.keys(sd).forEach(k=>{h+=`<p><b>Sol ${dayName(new Date(k+'T12:00'))}:</b> ca ${fmt(sd[k].prod,1)} kWh produktion, varav ${fmt(sd[k].surp,1)} kWh över din snittförbrukning.</p>`});
+  if(fut.length){const sp=fut.reduce((s,q)=>s+q.spot,0)/fut.length,buy=(sp+p.pas+p.nat+p.tax)*1.25,sel=sp+(p.sell||0);
+    h+=`<p><b>Använd solelen själv:</b> med dagens priser kostar köpt el ca ${fmt(buy)} öre/kWh, medan såld el ger ca ${fmt(sel)} öre. Varje kWh du använder själv i stället för att sälja är alltså värd ca ${fmt(buy-sel)} öre mer.</p>`}
+  if(p.cap>0)h+=`<p><b>Batteriet nu:</b> ${fmt(p.soc)} % – ${fmt(use,1)} kWh att använda.</p>`;
+  else h+=`<p class="mut">Inget batteri inlagt för platsen. Fyll i solceller och batteri i inställningarna om det finns.</p>`;
+  const c=p.cap>0&&windows(fut,Math.min(8,fut.length)).best;
+  if(c){
+    const before=fut.slice(0,c.i), after=fut.slice(c.i+8);
+    const nowQ=top(before,Math.round(use/base*4));
+    if(nowQ.length&&avg(nowQ)>c.a)h+=`<p class="act">Använd det som finns i batteriet: ${ranges(nowQ)}</p><p>De dyraste kvartarna innan nästa billiga period (snitt ${fmt(avg(nowQ))} öre/kWh).</p>`;
+    const expQ=top(after,Math.round(full/base*4));
+    if(expQ.length){
+      const ea=avg(expQ), cp=c.a/eff, gain=(ea-cp)*full/100;
+      const surp=fut.filter(q=>q.s<expQ[0].s&&q.s>=fut[c.i].s).reduce((s,q)=>s+Math.max(0,(SUN[key(q.s)]||0)-base)/4,0);
+      const need=Math.max(0,full-surp);
+      if(need<0.5)h+=`<p class="act">Ingen nätladdning behövs</p><p>Solen väntas ge ca ${fmt(surp,1)} kWh överskott innan de dyra timmarna – nog för att fylla batteriet.</p>`;
+      else if(gain>0.5)h+=`<p class="act">Ladda från nätet ${dayName(fut[c.i].s)} ${hm(fut[c.i].s)}–${hm(fut[c.i+7].e)}</p><p>Ladda ca ${fmt(need,1)} kWh till ${fmt(c.a)} öre/kWh${surp>0.5?` (solen väntas ge ${fmt(surp,1)} kWh till)`:''}. Efter förluster kostar den lagrade elen ${fmt(cp)} öre. Använd den ${ranges(expQ)} (snitt ${fmt(ea)} öre/kWh) – det sparar ungefär ${fmt(gain,1)} kr.</p>`;
+      else h+=`<p class="act">Nätladdning lönar sig inte just nu</p><p>De dyra timmarna efter nästa billiga period kostar i snitt ${fmt(ea)} öre/kWh, mot ${fmt(cp)} öre för lagrad el efter förluster. Låt solen och normal drift sköta batteriet.</p>`;
+    }
+  }
+  h+=`<p class="s mut">Uppskattning. Solprognosen räknar med systemfaktorn gånger panelernas toppeffekt vid full instrålning, begränsat av växelriktarens maxeffekt. Batteriets laddning skrivs in för hand tills iSolarCloud är kopplat.</p>`;
+  $('plan').innerHTML=h;
+}
+
+function draw(){
+  const s=$('chart'),W=s.clientWidth,H=s.clientHeight;if(!W||!Q.length)return;
+  const pad={l:42,r:8,t:14,b:28},iw=W-pad.l-pad.r,ih=H-pad.t-pad.b;
+  const vals=Q.map(price),mx=Math.max(...vals,1),mn=Math.min(0,...vals);
+  const sv=Q.map(q=>SUN[key(q.s)]||0),smx=Math.max(Math.min(P().inv||P().kwp,P().kwp)||1,0.1);
+  const bw=iw/Q.length,y=v=>pad.t+ih*(mx-v)/(mx-mn);
+  const days={};Q.forEach(q=>(days[dayKey(q.s)]=days[dayKey(q.s)]||[]).push(price(q)));
+  const lim={};for(const k in days){const a=[...days[k]].sort((x,z)=>x-z);lim[k]=[a[Math.floor(a.length*.25)],a[Math.floor(a.length*.75)]]}
+  let g='';
+  // sol
+  let path=`M${pad.l},${pad.t+ih}`;sv.forEach((v,i)=>path+=`L${pad.l+i*bw+bw/2},${pad.t+ih-ih*v/smx}`);path+=`L${pad.l+iw},${pad.t+ih}Z`;
+  g+=`<path d="${path}" fill="var(--sun)" stroke="var(--line)"/>`;
+  // rutnät
+  const step=mx-mn>200?50:mx-mn>80?20:10;
+  for(let v=Math.ceil(mn/step)*step;v<=mx;v+=step)g+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pad.l-6}" y="${y(v)+4}" text-anchor="end" font-size="12" fill="var(--mut)">${v}</text>`;
+  Q.forEach((q,i)=>{const v=vals[i],k=dayKey(q.s),[lo,hi]=lim[k];
+    const c=v<=lo?'var(--ink)':v>=hi?'var(--red)':'var(--bar)';
+    g+=`<rect x="${pad.l+i*bw+0.5}" y="${Math.min(y(v),y(0))}" width="${Math.max(bw-1,0.6)}" height="${Math.abs(y(0)-y(v))}" fill="${c}" data-i="${i}"/>`;
+    const h=q.s.getHours(),m=q.s.getMinutes();
+    if(m===0&&h%(W<520?6:3)===0)g+=`<text x="${pad.l+i*bw}" y="${H-8}" font-size="12" fill="var(--mut)">${h===0?(dayName(q.s)==='idag'?'Idag':'Imorgon'):String(h).padStart(2,'0')}</text>`;
+    if(h===0&&m===0&&i>0)g+=`<line x1="${pad.l+i*bw}" x2="${pad.l+i*bw}" y1="${pad.t}" y2="${pad.t+ih}" stroke="var(--ink)" stroke-width="2"/>`;
+  });
+  const now=new Date(),ni=Q.findIndex(q=>q.s<=now&&q.e>now);
+  if(ni>=0){const x=pad.l+ni*bw+bw/2;g+=`<line x1="${x}" x2="${x}" y1="${pad.t-6}" y2="${pad.t+ih}" stroke="var(--red)" stroke-width="2"/><text x="${x+4}" y="${pad.t+4}" font-size="12" fill="var(--red)">nu</text>`}
+  g+=`<text x="4" y="${pad.t+4}" font-size="12" fill="var(--mut)">öre</text>`;
+  s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.innerHTML=g;
+}
+
+$('chart').addEventListener('pointermove',e=>{const i=e.target.dataset&&e.target.dataset.i;const t=$('tip');
+  if(i==null){t.style.display='none';return}const q=Q[+i];const kw=SUN[key(q.s)]||0;
+  t.textContent=`${dayName(q.s)} ${hm(q.s)}–${hm(q.e)} · ${fmt(price(q),1)} öre/kWh${kw?` · sol ${fmt(kw,1)} kW`:''}`;
+  const r=$('fig').getBoundingClientRect();t.style.display='block';
+  t.style.left=Math.min(e.clientX-r.left+10,r.width-t.offsetWidth-4)+'px';t.style.top=(e.clientY-r.top-34)+'px'});
+$('chart').addEventListener('pointerleave',()=>$('tip').style.display='none');
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.cur=+b.dataset.i;save();tabs();fill();load()});
+$('save').addEventListener('click',()=>{read();save();tabs();fill();load()});
+$('geo').addEventListener('click',geocode);
+$('add').addEventListener('click',()=>{st.places.push(DEF());st.cur=st.places.length-1;save();tabs();fill();$('settings').open=true;load()});
+$('del').addEventListener('click',()=>{if(st.places.length<2)return;st.places.splice(st.cur,1);st.cur=0;save();tabs();fill();load()});
+const ro=new ResizeObserver(draw);ro.observe($('fig'));
+setInterval(()=>{if(Q.length)render()},60000);
+tabs();fill();
+if(!P().lat&&P().addr)geocode();else load();
+if(!P().addr)$('settings').open=true;
+}
+</script>
+</body>
+</html>
