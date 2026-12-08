@@ -256,8 +256,8 @@ function render(){
     ['Just nu',cur?fmt(price(cur))+' öre':'–',cur&&price(cur)>avg(days[dayKey(cur.s)])*1.15],
     ['Snitt idag',fmt(avg(days[dk[0]]))+' öre'],
     ['Snitt imorgon',dk[1]?fmt(avg(days[dk[1]]))+' öre':'efter 13'],
-    ['Billigaste 3 tim',w3.best?hm(fut[w3.best.i].s)+' '+dayName(fut[w3.best.i].s):'–']
-  ].map(([l,v,r])=>`<div class="kpi"><div class="s mut">${l}</div><div class="big${r?' red':''}">${esc(v)}</div></div>`).join('');
+    ['Billigaste 3 tim',w3.best?hm(fut[w3.best.i].s):'–',false,w3.best?'start '+dayName(fut[w3.best.i].s):'']
+  ].map(([l,v,r,sub])=>`<div class="kpi"><div class="s mut">${l}</div><div class="big${r?' red':''}">${esc(v)}</div>${sub?`<div class="s mut">${esc(sub)}</div>`:''}</div>`).join('');
 
   // tabell
   const rows=[];
@@ -290,7 +290,7 @@ function plan(fut){
   const sd={};fut.forEach(q=>{const k=dayKey(q.s);const kw=SUN[key(q.s)]||0;sd[k]=sd[k]||{prod:0,surp:0};sd[k].prod+=kw/4;sd[k].surp+=Math.max(0,kw-base)/4});
   let h='';
   if(!p.lat)h+=`<p class="mut">Sök adressen i inställningarna så räknas solproduktionen med.</p>`;
-  if(p.kwp>0)Object.keys(sd).forEach(k=>{h+=`<p><b>Sol ${dayName(new Date(k+'T12:00'))}:</b> ca ${fmt(sd[k].prod,1)} kWh produktion, varav ${fmt(sd[k].surp,1)} kWh över din snittförbrukning.</p>`});
+  if(p.kwp>0&&p.lat)Object.keys(sd).forEach(k=>{h+=`<p><b>Sol ${dayName(new Date(k+'T12:00'))}:</b> ca ${fmt(sd[k].prod,1)} kWh produktion, varav ${fmt(sd[k].surp,1)} kWh över din snittförbrukning.</p>`});
   if(fut.length){const sp=fut.reduce((s,q)=>s+q.spot,0)/fut.length,buy=(sp+p.pas+p.nat+p.tax)*1.25,sel=sp+(p.sell||0);
     h+=`<p><b>Använd solelen själv:</b> med dagens priser kostar köpt el ca ${fmt(buy)} öre/kWh, medan såld el ger ca ${fmt(sel)} öre. Varje kWh du använder själv i stället för att sälja är alltså värd ca ${fmt(buy-sel)} öre mer.</p>`}
   if(p.cap>0)h+=`<p><b>Batteriet nu:</b> ${fmt(p.soc)} % – ${fmt(use,1)} kWh att använda.</p>`;
