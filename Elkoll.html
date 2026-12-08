@@ -154,8 +154,8 @@ summary{font-family:Archivo;font-stretch:112%;font-weight:800;font-size:28px;cur
 
 <script>
 {
-const DEF=()=>({name:'Ny plats',addr:'',lat:null,lon:null,area:'SE3',pas:0,nat:0,tax:36,show:'tot',kwp:10,inv:10,tilt:35,az:0,base:1.0,cap:10.2,soc:50,min:10,eff:90,pr:85,sell:0,flx:'',fkw:0,fh:0});
-const STU={name:'Sommarstugan',flx:'Poolvärme',fkw:2,fh:8};
+const DEF=()=>({name:'Ny plats',addr:'',lat:null,lon:null,area:'SE3',pas:0,nat:0,tax:36,show:'tot',kwp:10,inv:10,tilt:35,az:0,base:1.0,cap:0,soc:50,min:10,eff:90,pr:85,sell:0,flx:'',fkw:0,fh:0});
+const STU={name:'Sommarstugan',cap:0,flx:'Poolvärme',fkw:2,fh:8};
 const HEM={name:'Hemma'};
 let st;try{st=JSON.parse(localStorage.getItem('elkoll')||'null')}catch(e){st=null}
 if(!st||!st.places||!st.places.length){st={cur:0,places:[Object.assign(DEF(),HEM),Object.assign(DEF(),STU)]}}
